@@ -1,0 +1,47 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A MuJoCo simulator that impersonates a Unitree robot on DDS. A controller written against `unitree_sdk2` / `unitree_sdk2_python` / `unitree_ros2` talks to the simulator over the same topics it would use on real hardware. Moving from sim to the real robot only changes the DDS domain id and network interface: sim uses `domain_id=1, interface="lo"`, the real robot uses domain 0 and its NIC. Only **low-level** control is supported (`rt/lowcmd` in; `rt/lowstate`, `rt/sportmodestate`, `rt/wirelesscontroller` out).
+
+This fork keeps only the Python simulator. The upstream C++ simulator (`simulate/`) and the sim-to-real examples (`example/`) have been removed, although `readme.md` / `readme_zh.md` still describe them.
+
+- `simulate_python/`: the simulator (`mujoco.viewer` passive viewer + `unitree_sdk2py`)
+- `unitree_robots/<robot>/`: MJCF models and scenes
+- `terrain_tool/`: generates `scene_terrain.xml`
+
+## Run
+
+Dependencies: `unitree_sdk2_python` (`pip3 install -e .` from its repo; needs cyclonedds), `mujoco`, and `pygame`. Configure by editing `simulate_python/config.py` (`ROBOT`, `ROBOT_SCENE`, `DOMAIN_ID`, `INTERFACE`, `USE_JOYSTICK`, `ENABLE_ELASTIC_BAND`, `SIMULATE_DT`, `VIEWER_DT`). There are no CLI args. Set `USE_JOYSTICK = 0` if no gamepad is connected.
+
+```bash
+cd simulate_python && python3 ./unitree_mujoco.py
+python3 ./test/test_unitree_sdk2.py   # in another terminal: subscribes to lowstate/sportmodestate, sends 1Nm torque
+python3 ./test/gamepad_test.py        # inspect gamepad axis/button ids
+```
+
+Run scripts from inside `simulate_python/`: `ROBOT_SCENE` is the relative path `../unitree_robots/...` and `config` is imported as a local module. There is no automated test suite or linter. To verify a change, run the simulator and a DDS client against it.
+
+## Architecture
+
+`unitree_mujoco.py` loads the model and starts two threads that share a `threading.Lock`:
+- **SimulationThread**: initializes `ChannelFactory`, creates `UnitreeSdk2Bridge`, and calls `mj_step` every `SIMULATE_DT`. When `ENABLE_ELASTIC_BAND` is set, it applies a spring force via `xfrc_applied` on `torso_link` (h1/g1) or `base_link` (keys 9/7/8 toggle, lower, raise).
+- **PhysicsViewerThread**: calls `viewer.sync()` every `VIEWER_DT`. `SIMULATE_DT` must exceed the time `viewer.sync()` takes.
+
+`unitree_sdk2py_bridge.py` / `UnitreeSdk2Bridge`:
+- The lowcmd subscriber callback writes `ctrl[i] = tau + kp*(q - q_meas) + kd*(dq - dq_meas)` directly into `mj_data`.
+- The lowstate and highstate publishers run on `RecurrentThread`s at the sim timestep. The wireless controller publishes at 100 Hz from a pygame joystick; the Xbox/Switch axis and button maps are in `SetupJoystick`.
+- IDL choice is split: the hg vs go message classes are **imported** based on `config.ROBOT == "g1"` at import time, but `idl_type` is computed from `nu > 20`. Keep both in sync when adding a `unitree_hg` robot (G1, H1-2, H2, AS2 use hg; Go2, Go2W, B2, B2W, H1 use go).
+
+## MJCF conventions the bridge depends on
+
+- The actuator order equals the DDS motor index order (matches real hardware numbering; see `unitree_robots/g1/g1_joint_index_dds.md`).
+- The **first `3*nu` sensors** must be `jointpos` ×nu, then `jointvel` ×nu, then `jointactuatorfrc` ×nu, all in actuator order. The bridge indexes `sensordata[i]`, `[i+nu]`, `[i+2nu]` directly.
+- The IMU and base-frame sensors are detected by the names `imu_quat`, `imu_gyro`, `imu_acc`, `frame_pos`, `frame_vel`.
+- `a2`, `as2` and `r1` have no `scene.xml`, so you need to point `ROBOT_SCENE` at one of their other scene files.
+
+## Terrain tool
+
+`terrain_tool/terrain_generator.py`: edit the constants at the top (`ROBOT`, `INPUT_SCENE_PATH`, `OUTPUT_SCENE_PATH`), then run it from inside `terrain_tool/`. It writes `unitree_robots/<robot>/scene_terrain.xml` using primitives (box, stairs, rough ground, height-field from image). Requires `noise opencv-python numpy`.
