@@ -10,8 +10,11 @@ JOYSTICK_DEVICE = 0 # Joystick number
 PRINT_SCENE_INFORMATION = True # Print link, joint and sensors information of robot
 ENABLE_ELASTIC_BAND = False # Virtual spring band, used for lifting h1
 
-# Simulated depth camera, parameters in depth_config.py
+# Simulated depth camera, parameters in depth/config.py
 USE_DEPTH_CAMERA = True # Skipped with a warning if the robot model has no such camera
+
+# Foxglove debug bridge (WebSocket on ws://127.0.0.1:8765), parameters in visualize_debug/config.py
+USE_FOXGLOVE = False
 
 SIMULATE_DT = 0.005  # Need to be larger than the runtime of viewer.sync()
 VIEWER_DT = 0.02  # 50 fps for viewer

@@ -8,7 +8,7 @@ A MuJoCo simulator that impersonates a Unitree robot on DDS. A controller writte
 
 This fork keeps only the Python simulator. The upstream C++ simulator (`simulate/`) and the sim-to-real examples (`example/`) have been removed, although `readme.md` / `readme_zh.md` still describe them.
 
-- `simulate_python/`: the simulator (`mujoco.viewer` passive viewer + `unitree_sdk2py`)
+- `simulate_python/`: the simulator (`mujoco.viewer` passive viewer + `unitree_sdk2py`). The core files `unitree_mujoco.py`, `unitree_sdk2py_bridge.py` and `config.py` sit at the top level. Optional features are packages, each with its own `config.py`: `depth/` (simulated depth camera) and `visualize_debug/` (Foxglove bridge). Inside a package, `from . import config` loads the package config; a bare `import config` is always the top-level one. Don't name a package `foxglove`, because it would shadow the foxglove SDK.
 - `unitree_robots/<robot>/`: MJCF models and scenes
 - `terrain_tool/`: generates `scene_terrain.xml`
 
@@ -16,7 +16,7 @@ This fork keeps only the Python simulator. The upstream C++ simulator (`simulate
 
 Dependencies: `unitree_sdk2_python` (`pip3 install -e .` from its repo; needs cyclonedds), `mujoco`, and `pygame`. The depth debug windows also need `opencv-python`. On this machine, run and test with the `mujoco` conda env (`/home/gj/anaconda3/envs/mujoco/bin/python`), not the system `python3`, which has no `mujoco`.
 
-Configure by editing `simulate_python/config.py` (`ROBOT`, `ROBOT_SCENE`, `DOMAIN_ID`, `INTERFACE`, `USE_JOYSTICK`, `ENABLE_ELASTIC_BAND`, `USE_DEPTH_CAMERA`, `SIMULATE_DT`, `VIEWER_DT`). The depth camera parameters (`DEPTH_*`) live in `simulate_python/depth_config.py`. There are no CLI args. Set `USE_JOYSTICK = 0` if no gamepad is connected.
+Configure by editing `simulate_python/config.py` (`ROBOT`, `ROBOT_SCENE`, `DOMAIN_ID`, `INTERFACE`, `USE_JOYSTICK`, `ENABLE_ELASTIC_BAND`, `USE_DEPTH_CAMERA`, `USE_FOXGLOVE`, `SIMULATE_DT`, `VIEWER_DT`). The depth camera parameters (`DEPTH_*`) live in `simulate_python/depth/config.py`, the Foxglove ones (`FOXGLOVE_*`) in `simulate_python/visualize_debug/config.py`. There are no CLI args. Set `USE_JOYSTICK = 0` if no gamepad is connected.
 
 ```bash
 # from inside simulate_python/: ROBOT_SCENE is "../unitree_robots/<robot>/scene.xml", relative to the cwd
@@ -41,10 +41,17 @@ There is no automated test suite or linter. To verify a change, run the simulato
 ## Simulated depth camera
 
 When `USE_DEPTH_CAMERA` is set, it mirrors the real Go2 RealSense pipeline so a depth policy can be tested in sim. It is disabled with a warning if the model has no camera named `DEPTH_CAMERA_NAME`; currently only `go2.xml` has `depth_front`.
-- `depth_process.py`: the setup entry point. `unitree_mujoco.py` only imports it when `USE_DEPTH_CAMERA` is set. `create_depth_pipeline()` checks for the camera and returns `None` if it is missing. Otherwise it builds the camera, processor and GL primer, and it must run before `launch_passive`. `DepthPipeline.start()` creates the DDS publisher and starts the threads, so it must run after `ChannelFactoryInitialize`.
-- `depth_camera.py` / `DepthCamera`: renders depth in meters from the MJCF camera on its own thread at `DEPTH_FPS`, using `mujoco.Renderer` on EGL. `unitree_mujoco.py` sets `MUJOCO_GL=egl` before importing mujoco. `prime_offscreen_gl` must create an offscreen context **before** `launch_passive`, or the worker EGL context can fail on NVIDIA. The `locker` is held only for `update_scene`, not for the render itself.
-- `depth_publisher.py` / `DepthProcessor` + `DepthPublisher`: the `on_frame` callback runs on the render thread. It takes a nearest-neighbour sample along the training camera's rays (`DEPTH_HFOV`, `DEPTH_OUT_WIDTH`x`DEPTH_OUT_HEIGHT`), then clips to [near, far], normalizes to [0, 1], applies a 3x3 Gaussian blur, and publishes a `unitree_go` `HeightMap_` on `rt/depth_image`.
+- `depth/depth_process.py`: the setup entry point. `unitree_mujoco.py` only imports it when `USE_DEPTH_CAMERA` is set. `create_depth_pipeline()` checks for the camera and returns `None` if it is missing. Otherwise it builds the camera, processor and GL primer, and it must run before `launch_passive`. `DepthPipeline.start()` creates the DDS publisher and starts the threads, so it must run after `ChannelFactoryInitialize`.
+- `depth/depth_camera.py` / `DepthCamera`: renders depth in meters from the MJCF camera on its own thread at `DEPTH_FPS`, using `mujoco.Renderer` on EGL. `unitree_mujoco.py` sets `MUJOCO_GL=egl` before importing mujoco. `prime_offscreen_gl` must create an offscreen context **before** `launch_passive`, or the worker EGL context can fail on NVIDIA. The `locker` is held only for `update_scene`, not for the render itself.
+- `depth/depth_publisher.py` / `DepthProcessor` + `DepthPublisher`: the `on_frame` callback runs on the render thread. It takes a nearest-neighbour sample along the training camera's rays (`DEPTH_HFOV`, `DEPTH_OUT_WIDTH`x`DEPTH_OUT_HEIGHT`), then clips to [near, far], normalizes to [0, 1], applies a 3x3 Gaussian blur, and publishes a `unitree_go` `HeightMap_` on `rt/depth_image`.
 - **Must stay in sync with external repos:** `DepthProcessor` is a numpy copy of deploy_go2's `perception/DepthProcessor`. Its size, FOV, clip, blur and topic must match training (legged_gym `cfg.sensor`) and deploy_go2's `go2.yaml` (`depth.*`). The camera pose and `fovy` in `go2.xml` come from LeggedGym-Ex `go2_ts_depth` and the D435 640x480 depth stream. The render FOV must cover the training FOV.
+
+## Foxglove debug bridge
+
+When `USE_FOXGLOVE` is set, `visualize_debug/foxglove_bridge.py` / `FoxgloveBridge` (foxglove-sdk, `foxglove.start_server`) serves the sim on `ws://127.0.0.1:8765`. The topic list is in the module docstring. It is started in `SimulationThread` after `ChannelFactoryInitialize`, because it opens its **own** `rt/lowcmd` DDS reader (a second reader next to `UnitreeSdk2Bridge`'s). The simulator code is otherwise untouched.
+- One publish thread at `FOXGLOVE_STATE_HZ` copies `mj_data` under the `locker` (contact forces via `mj_contactForce` too), then builds messages outside the lock. Timestamps are wall clock; JSON messages carry `sim_time`.
+- 3D: `/tf` gives world -> every body (frame = body name) and world -> `<camera>_optical` (MuJoCo camera with y/z flipped). `/scene/*` holds the geoms per `FOXGLOVE_SCENE_TOPICS` geom groups, `frame_locked` to body frames, and is re-sent when a client subscribes (`ServerListener.on_subscribe`). Mesh geoms are STL built from the compiled `mesh_vert`/`mesh_face` and served as `package://mujoco/meshes/<mesh>.stl` via the server's `asset_handler`. Set `FOXGLOVE_MESH_MODE = "embed"` to put them in the message instead (needed for MCAP playback).
+- Depth: the bridge polls `DepthPipeline.camera.get_frame()` / `.publisher.get_processed()`. `/depth/processed_points` reprojects the network input along `DepthProcessor`'s training rays (cx = W/2, f = `proc.focal`).
 
 ## MJCF conventions the bridge depends on
 

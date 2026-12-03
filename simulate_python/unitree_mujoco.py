@@ -23,7 +23,7 @@ mj_data = mujoco.MjData(mj_model)
 
 depth = None
 if config.USE_DEPTH_CAMERA:
-    from depth_process import create_depth_pipeline
+    from depth.depth_process import create_depth_pipeline
 
     # None if the model has no depth camera; must be created before the viewer.
     depth = create_depth_pipeline(mj_model, mj_data, locker)
@@ -60,6 +60,11 @@ def SimulationThread():
         unitree.PrintSceneInformation()
     if depth is not None:
         depth.start(viewer.is_running)  # after ChannelFactoryInitialize (DDS)
+    if config.USE_FOXGLOVE:
+        from visualize_debug.foxglove_bridge import FoxgloveBridge
+
+        # after ChannelFactoryInitialize: it reads rt/lowcmd itself
+        FoxgloveBridge(mj_model, mj_data, locker, depth).start(viewer.is_running)
 
     while viewer.is_running():
         step_start = time.perf_counter()

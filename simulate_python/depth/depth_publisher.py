@@ -4,7 +4,7 @@ The sim counterpart of deploy_go2's go2_depth_pub_real (RealSense): the
 DepthCamera render is processed here and the finished network input goes out
 over DDS, so the deploy controller only receives it.
 
-Parameters are set in depth_config.py (DEPTH_*); size, FOV, clip range and topic
+Parameters are set in depth/config.py (DEPTH_*); size, FOV, clip range and topic
 must match training and deploy_go2's go2.yaml (depth.height / width / hfov /
 near_clip / far_clip / blur_sigma / topic). ``DepthProcessor`` is a numpy copy of the sim
 path of deploy_go2 perception/DepthProcessor; keep the two in sync:
