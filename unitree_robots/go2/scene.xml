@@ -20,14 +20,24 @@
     <light pos="0 0 1.5" dir="0 0 -1" directional="true"/>
     <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
 
-    <geom pos="1.2 0 0.04" type="box"  size="0.1 2 0.04" quat="1.0 0 0 0"/>
-    <geom pos="1.6 0 0.04" type="box"  size="0.1 2 0.04" quat="1.0 0 0 0"/>
+    <!-- <geom pos="1.2 0 0.04" type="box"  size="0.1 2 0.04" quat="1.0 0 0 0"/>
+    <geom pos="1.6 0 0.04" type="box"  size="0.1 2 0.04" quat="1.0 0 0 0"/> -->
 
-    <geom pos="2.3 0 0.02" type="box"  size="0.2 2 0.15" quat="1.0 0 0 0"/>
-    <geom pos="2.6 0 0.02" type="box"  size="0.22 2 0.3" quat="1.0 0 0 0"/>
-    <geom pos="2.8 0 0.02" type="box"  size="0.23 2 0.45" quat="1.0 0 0 0"/>
-    <geom pos="3 0 0.02" type="box"  size="0.24 2 0.6" quat="1.0 0 0 0"/>
-    <geom pos="3.2 0 0.02" type="box"  size="0.25 2 0.75" quat="1.0 0 0 0"/>
-    <geom pos="3.4 0 0.02" type="box"  size="0.26 2 0.9" quat="1.0 0 0 0"/>
+    <!-- stairs: 10 steps, tread 0.3 m, riser 0.15 m, first edge at x=2.1,
+         all steps end at x=9.8 (top platform 5.0 m deep, top height 1.5 m) -->
+    <geom pos="5.95 0 0.0" type="box"  size="3.85 2 0.15" quat="1.0 0 0 0"/>
+    <geom pos="6.1 0 0.0" type="box"  size="3.7 2 0.3" quat="1.0 0 0 0"/>
+    <geom pos="6.25 0 0.0" type="box"  size="3.55 2 0.45" quat="1.0 0 0 0"/>
+    <geom pos="6.4 0 0.0" type="box"  size="3.4 2 0.6" quat="1.0 0 0 0"/>
+    <geom pos="6.55 0 0.0" type="box"  size="3.25 2 0.75" quat="1.0 0 0 0"/>
+    <geom pos="6.7 0 0.0" type="box"  size="3.1 2 0.9" quat="1.0 0 0 0"/>
+    <geom pos="6.85 0 0.0" type="box"  size="2.95 2 1.05" quat="1.0 0 0 0"/>
+    <geom pos="7 0 0.0" type="box"  size="2.8 2 1.2" quat="1.0 0 0 0"/>
+    <geom pos="7.15 0 0.0" type="box"  size="2.65 2 1.35" quat="1.0 0 0 0"/>
+    <geom pos="7.3 0 0.0" type="box"  size="2.5 2 1.5" quat="1.0 0 0 0"/>
+
+    <!-- two boxes: 3 m x 3 m footprint, 0.5 m tall, 0.5 m gap between them (behind the robot, -x side) -->
+    <geom name="box1" pos="-2.5 0 0.25" type="box" size="1.5 1.5 0.25" rgba="0.8 0.5 0.3 1"/>
+    <geom name="box2" pos="-6.0 0 0.25" type="box" size="1.5 1.5 0.25" rgba="0.8 0.5 0.3 1"/>
   </worldbody>
 </mujoco>

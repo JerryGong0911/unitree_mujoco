@@ -14,15 +14,18 @@ This fork keeps only the Python simulator. The upstream C++ simulator (`simulate
 
 ## Run
 
-Dependencies: `unitree_sdk2_python` (`pip3 install -e .` from its repo; needs cyclonedds), `mujoco`, and `pygame`. Configure by editing `simulate_python/config.py` (`ROBOT`, `ROBOT_SCENE`, `DOMAIN_ID`, `INTERFACE`, `USE_JOYSTICK`, `ENABLE_ELASTIC_BAND`, `SIMULATE_DT`, `VIEWER_DT`). There are no CLI args. Set `USE_JOYSTICK = 0` if no gamepad is connected.
+Dependencies: `unitree_sdk2_python` (`pip3 install -e .` from its repo; needs cyclonedds), `mujoco`, and `pygame`. The depth debug windows also need `opencv-python`. On this machine, run and test with the `mujoco` conda env (`/home/gj/anaconda3/envs/mujoco/bin/python`), not the system `python3`, which has no `mujoco`.
+
+Configure by editing `simulate_python/config.py` (`ROBOT`, `ROBOT_SCENE`, `DOMAIN_ID`, `INTERFACE`, `USE_JOYSTICK`, `ENABLE_ELASTIC_BAND`, `USE_DEPTH_CAMERA`, `SIMULATE_DT`, `VIEWER_DT`). The depth camera parameters (`DEPTH_*`) live in `simulate_python/depth_config.py`. There are no CLI args. Set `USE_JOYSTICK = 0` if no gamepad is connected.
 
 ```bash
+# from inside simulate_python/: ROBOT_SCENE is "../unitree_robots/<robot>/scene.xml", relative to the cwd
 cd simulate_python && python3 ./unitree_mujoco.py
 python3 ./test/test_unitree_sdk2.py   # in another terminal: subscribes to lowstate/sportmodestate, sends 1Nm torque
 python3 ./test/gamepad_test.py        # inspect gamepad axis/button ids
 ```
 
-Run scripts from inside `simulate_python/`: `ROBOT_SCENE` is the relative path `../unitree_robots/...` and `config` is imported as a local module. There is no automated test suite or linter. To verify a change, run the simulator and a DDS client against it.
+There is no automated test suite or linter. To verify a change, run the simulator and a DDS client against it.
 
 ## Architecture
 
@@ -34,6 +37,14 @@ Run scripts from inside `simulate_python/`: `ROBOT_SCENE` is the relative path `
 - The lowcmd subscriber callback writes `ctrl[i] = tau + kp*(q - q_meas) + kd*(dq - dq_meas)` directly into `mj_data`.
 - The lowstate and highstate publishers run on `RecurrentThread`s at the sim timestep. The wireless controller publishes at 100 Hz from a pygame joystick; the Xbox/Switch axis and button maps are in `SetupJoystick`.
 - IDL choice is split: the hg vs go message classes are **imported** based on `config.ROBOT == "g1"` at import time, but `idl_type` is computed from `nu > 20`. Keep both in sync when adding a `unitree_hg` robot (G1, H1-2, H2, AS2 use hg; Go2, Go2W, B2, B2W, H1 use go).
+
+## Simulated depth camera
+
+When `USE_DEPTH_CAMERA` is set, it mirrors the real Go2 RealSense pipeline so a depth policy can be tested in sim. It is disabled with a warning if the model has no camera named `DEPTH_CAMERA_NAME`; currently only `go2.xml` has `depth_front`.
+- `depth_process.py`: the setup entry point. `unitree_mujoco.py` only imports it when `USE_DEPTH_CAMERA` is set. `create_depth_pipeline()` checks for the camera and returns `None` if it is missing. Otherwise it builds the camera, processor and GL primer, and it must run before `launch_passive`. `DepthPipeline.start()` creates the DDS publisher and starts the threads, so it must run after `ChannelFactoryInitialize`.
+- `depth_camera.py` / `DepthCamera`: renders depth in meters from the MJCF camera on its own thread at `DEPTH_FPS`, using `mujoco.Renderer` on EGL. `unitree_mujoco.py` sets `MUJOCO_GL=egl` before importing mujoco. `prime_offscreen_gl` must create an offscreen context **before** `launch_passive`, or the worker EGL context can fail on NVIDIA. The `locker` is held only for `update_scene`, not for the render itself.
+- `depth_publisher.py` / `DepthProcessor` + `DepthPublisher`: the `on_frame` callback runs on the render thread. It takes a nearest-neighbour sample along the training camera's rays (`DEPTH_HFOV`, `DEPTH_OUT_WIDTH`x`DEPTH_OUT_HEIGHT`), then clips to [near, far], normalizes to [0, 1], applies a 3x3 Gaussian blur, and publishes a `unitree_go` `HeightMap_` on `rt/depth_image`.
+- **Must stay in sync with external repos:** `DepthProcessor` is a numpy copy of deploy_go2's `perception/DepthProcessor`. Its size, FOV, clip, blur and topic must match training (legged_gym `cfg.sensor`) and deploy_go2's `go2.yaml` (`depth.*`). The camera pose and `fovy` in `go2.xml` come from LeggedGym-Ex `go2_ts_depth` and the D435 640x480 depth stream. The render FOV must cover the training FOV.
 
 ## MJCF conventions the bridge depends on
 

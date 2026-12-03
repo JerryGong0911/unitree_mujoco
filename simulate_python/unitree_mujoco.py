@@ -1,19 +1,32 @@
+import os
 import time
-import mujoco
-import mujoco.viewer
 from threading import Thread
 import threading
 
+import config
+
+if config.USE_DEPTH_CAMERA:
+    # Offscreen depth rendering on EGL; the passive viewer keeps using GLFW.
+    os.environ.setdefault("MUJOCO_GL", "egl")
+
+import mujoco
+import mujoco.viewer
+
 from unitree_sdk2py.core.channel import ChannelFactoryInitialize
 from unitree_sdk2py_bridge import UnitreeSdk2Bridge, ElasticBand
-
-import config
 
 
 locker = threading.Lock()
 
 mj_model = mujoco.MjModel.from_xml_path(config.ROBOT_SCENE)
 mj_data = mujoco.MjData(mj_model)
+
+depth = None
+if config.USE_DEPTH_CAMERA:
+    from depth_process import create_depth_pipeline
+
+    # None if the model has no depth camera; must be created before the viewer.
+    depth = create_depth_pipeline(mj_model, mj_data, locker)
 
 
 if config.ENABLE_ELASTIC_BAND:
@@ -45,6 +58,8 @@ def SimulationThread():
         unitree.SetupJoystick(device_id=0, js_type=config.JOYSTICK_TYPE)
     if config.PRINT_SCENE_INFORMATION:
         unitree.PrintSceneInformation()
+    if depth is not None:
+        depth.start(viewer.is_running)  # after ChannelFactoryInitialize (DDS)
 
     while viewer.is_running():
         step_start = time.perf_counter()

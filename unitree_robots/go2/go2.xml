@@ -5,7 +5,7 @@
 
   <default>
     <default class="go2">
-      <geom friction="0.4" margin="0.001" condim="1"/>
+      <geom friction="0.7" margin="0.001" condim="1"/>
       <joint axis="0 1 0" damping="0.1" armature="0.01" frictionloss="0.2"/>
       <motor ctrlrange="-23.7 23.7"/>
       <default class="abduction">
@@ -75,6 +75,13 @@
       <geom size="0.05 0.045" pos="0.285 0 0.01" type="cylinder" class="collision" />
       <geom size="0.047" pos="0.293 0 -0.06" class="collision" />
       <site name="imu" pos="-0.02557 0 0.04232" />
+      <!-- Front depth camera, extrinsics from LeggedGym-Ex go2_ts_depth: pos (0.3, 0, 0.1) in base
+           frame, pitched 0.3 rad down. MuJoCo cameras look along -Z with +Y up, so a camera
+           looking forward and pitched down by t is xyaxes="0 -1 0  sin(t) 0 cos(t)".
+           fovy is the vertical FOV: 63.43 deg like the D435 depth stream at
+           640x480 (fy = 388.3), rendered at 640x480 that is 78.98 x 63.43 deg.
+           The publisher samples the training FOV (78 x 62.5 deg) out of it. -->
+      <camera name="depth_front" pos="0.3 0 0.1" xyaxes="0 -1 0 0.2955 0 0.9553" fovy="63.43" />
       <body name="FL_hip" pos="0.1934 0.0465 0">
         <inertial pos="-0.0054 0.00194 -0.000105" quat="0.497014 0.499245 0.505462 0.498237"
           mass="0.678"
